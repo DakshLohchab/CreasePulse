@@ -49,7 +49,16 @@ data class MatchIntelligenceSnapshot(
     val momentumTrend: MomentumTrend,
     val momentumBadgeText: String,
     val pressureMeterFraction: Float,
-    val bowlerSpell: BowlerSpellSummary?
+    val bowlerSpell: BowlerSpellSummary?,
+    val pressureScorePct: Int = (pressureMeterFraction * 100f).roundToInt().coerceIn(0, 100),
+    val pressureLevelLabel: String = "BALANCED",
+    val battingMomentumPct: Int = 50,
+    val winProbDeltaPct: Int = 0,
+    val winProbHistory: List<Int> = emptyList(),
+    val last6Boundaries: Int = 0,
+    val last6Dots: Int = 0,
+    val currentRunRate: Double = 0.0,
+    val requiredRunRate: Double? = null
 )
 
 object MatchIntelligenceEngine {
@@ -65,6 +74,19 @@ object MatchIntelligenceEngine {
         val balls = activeInnings?.parsedBalls().orEmpty()
 
         val (batPct, bowlPct, winText) = computeWinProbability(match, activeInnings, battingShort, bowlingShort)
+
+        val currentRuns = activeInnings?.totalRuns ?: match.activeRuns
+        val legalBalls = activeInnings?.legalBalls ?: match.activeLegalBalls
+        val crr = CricketScoringEngine.currentRunRate(currentRuns, legalBalls, bpo.toLong())
+        val rrr = if (match.currentInnings == 2L && match.targetRuns > 0L) {
+            CricketScoringEngine.requiredRunRate(
+                match.targetRuns,
+                currentRuns,
+                legalBalls,
+                match.oversPerInnings,
+                bpo.toLong()
+            )
+        } else null
 
         // Consecutive legal dot balls at tail of active innings
         var consecutiveDots = 0
@@ -85,14 +107,40 @@ object MatchIntelligenceEngine {
             it.isWicket && DismissalType.fromWire(it.dismissalType) != DismissalType.RETIRED_HURT
         }
         val boundariesInLast6 = last6.count { it.runsOffBat >= 4L }
+        val dotsInLast6 = last6.count { it.isLegalDelivery && it.totalBallRuns == 0L && !it.isWicket }
 
-        // Pressure fraction [0f..1f]: higher when bowler builds dots or strikes; lower on boundary blitz
+        // Chase rate squeeze contributes additional batting pressure when RRR climbs above CRR
+        val chaseRatePressureBoost = if (rrr != null && legalBalls > 0L) {
+            when {
+                rrr - crr >= 4.0 -> 0.24f
+                rrr - crr >= 2.0 -> 0.14f
+                crr - rrr >= 2.5 -> -0.14f
+                else -> 0f
+            }
+        } else 0f
+
+        // Pressure fraction [0f..1f]: higher when bowler builds dots/wickets or RRR squeezes; lower on boundary blitz
         val pressureScore = (
-            (consecutiveDots * 0.22f) +
-                (last6Wkts * 0.35f) +
-                (if (last6.size >= 4 && last6Runs <= 3) 0.28f else 0f) -
-                (boundariesInLast6 * 0.20f)
-            ).coerceIn(0.08f, 0.96f)
+            0.26f +
+                (consecutiveDots * 0.16f) +
+                (last6Wkts * 0.28f) +
+                (if (last6.size >= 4 && last6Runs <= 3) 0.20f else 0f) +
+                chaseRatePressureBoost -
+                (boundariesInLast6 * 0.16f) -
+                (if (last6Runs >= 12) 0.14f else 0f)
+            ).coerceIn(0.06f, 0.98f)
+        val pressurePct = (pressureScore * 100f).roundToInt().coerceIn(0, 100)
+
+        val pressureLevelLabel = when {
+            pressurePct >= 78 -> "EXTREME PRESSURE"
+            pressurePct >= 58 -> "HIGH PRESSURE"
+            pressurePct >= 40 -> "TIGHT BATTLE"
+            pressurePct >= 22 -> "BATTING FLOW"
+            else -> "BATTING BLITZ"
+        }
+
+        // Batting momentum gauge [0..100]: inverse of bowling squeeze pressure blended with recent runs
+        val battingMomentumPct = ((1f - pressureScore) * 100f).roundToInt().coerceIn(5, 95)
 
         val (trend, badge) = when {
             last6Wkts >= 2 -> MomentumTrend.BOWLING_SQUEEZE to "☝️ $last6Wkts Wkts in last 6 balls!"
@@ -101,6 +149,14 @@ object MatchIntelligenceEngine {
             last6Wkts == 1 && last6Runs <= 6 -> MomentumTrend.BOWLING_SQUEEZE to "🎯 Wicket + Tight Over ($last6Runs/1)"
             balls.isEmpty() -> MomentumTrend.BALANCED to "⚡ Ready for Kickoff"
             else -> MomentumTrend.BALANCED to "⚖️ Last ${last6.size}: $last6Runs/$last6Wkts"
+        }
+
+        // Compute ball-by-ball win probability timeline & latest-ball swing delta
+        val winTimeline = computeWinProbabilityHistory(match, balls, batPct)
+        val winProbDelta = if (winTimeline.size >= 2) {
+            winTimeline.last() - winTimeline[winTimeline.lastIndex - 1]
+        } else {
+            0
         }
 
         val effectiveBowlerId = match.bowlerId.ifBlank {
@@ -127,8 +183,64 @@ object MatchIntelligenceEngine {
             momentumTrend = trend,
             momentumBadgeText = badge,
             pressureMeterFraction = pressureScore,
-            bowlerSpell = spell
+            bowlerSpell = spell,
+            pressureScorePct = pressurePct,
+            pressureLevelLabel = pressureLevelLabel,
+            battingMomentumPct = battingMomentumPct,
+            winProbDeltaPct = winProbDelta,
+            winProbHistory = winTimeline,
+            last6Boundaries = boundariesInLast6,
+            last6Dots = dotsInLast6,
+            currentRunRate = crr,
+            requiredRunRate = rrr
         )
+    }
+
+    private fun computeWinProbabilityHistory(
+        match: Match,
+        balls: List<BallEvent>,
+        latestBatPct: Int
+    ): List<Int> {
+        if (balls.isEmpty()) return listOf(latestBatPct)
+        val checkpoints = mutableListOf(50)
+        var runningRuns = 0L
+        var runningWkts = 0L
+        var runningLegal = 0L
+
+        val liveMatchTemplate = if (match.status == MatchStatus.COMPLETED.wireValue) {
+            match.copy(status = MatchStatus.LIVE.wireValue)
+        } else {
+            match
+        }
+
+        balls.forEach { b ->
+            runningRuns += b.totalBallRuns
+            if (b.isLegalDelivery) runningLegal += 1L
+            if (b.isWicket && DismissalType.fromWire(b.dismissalType) != DismissalType.RETIRED_HURT) {
+                runningWkts += 1L
+            }
+            val syntheticInnings = InningsDoc(
+                id = match.currentInnings.toString(),
+                matchId = match.id,
+                inningsNumber = match.currentInnings,
+                totalRuns = runningRuns,
+                wickets = runningWkts,
+                legalBalls = runningLegal
+            )
+            val (pct, _, _) = computeWinProbability(
+                match = liveMatchTemplate,
+                activeInnings = syntheticInnings,
+                battingShort = match.teamAShort,
+                bowlingShort = match.teamBShort
+            )
+            checkpoints.add(pct)
+        }
+
+        // Ensure final point matches actual match result (e.g., 100/0 on Completed)
+        if (checkpoints.isNotEmpty()) {
+            checkpoints[checkpoints.lastIndex] = latestBatPct
+        }
+        return if (checkpoints.size <= 18) checkpoints else checkpoints.takeLast(18)
     }
 
     private fun computeWinProbability(

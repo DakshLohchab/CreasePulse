@@ -29,6 +29,7 @@ import com.example.data.local.SavedSquadPlayer
 import com.example.data.local.SavedTeamSquad
 import com.example.data.local.room.CreasePulseRoomDatabase
 import com.example.data.local.room.RoomMatchCacheRepository
+import com.example.data.local.room.RoomSyncBadgeState
 import com.example.data.model.BallEvent
 import com.example.data.model.DismissalType
 import com.example.data.model.ExtraType
@@ -49,15 +50,19 @@ import com.example.domain.MomentumTrend
 import com.example.domain.OfflineQrCodeCodec
 import com.example.domain.RuleCode
 import com.example.ui.components.BroadcastHeroScoreboard
+import com.example.ui.components.ClassicBallScoringPad
+import com.example.ui.components.CompactClassicScoreHeader
 import com.example.ui.components.CreasePlayersCard
 import com.example.ui.components.DeliveryCelebrationBanner
 import com.example.ui.components.GuidedScoringCoachOverlay
 import com.example.ui.components.GuidedScoringStep
 import com.example.ui.components.IsOnStrikeKey
 import com.example.ui.components.LivePartnershipDashboard
+import com.example.ui.components.MatchToolsSheetDialog
 import com.example.ui.components.ProminentUndoBallButton
 import com.example.ui.components.QuickTapScoringStrip
 import com.example.ui.components.SavedSquadsSection
+import com.example.ui.components.WinProbabilityMomentumMeter
 import com.example.ui.screens.GullyQuickMatchWizardDialog
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.CreasePulseTheme
@@ -1418,6 +1423,302 @@ class ExampleRobolectricTest {
         assertEquals(listOf("Rohan", "Nikhil"), capturedRules!!.teamBPlayerNames)
         assertEquals(listOf(PlayerRole.ALL_ROUNDER, PlayerRole.BOWLER), capturedRules!!.teamBPlayerRoles)
     }
+
+    @Test
+    fun `win probability and momentum pressure meter updates in real time as firestore match score changes`() {
+        val players = listOf(
+            Player(id = "bat1", teamId = "tA", name = "Kohli"),
+            Player(id = "bat2", teamId = "tA", name = "Gill"),
+            Player(id = "bowl1", teamId = "tB", name = "Cummins")
+        ).associateBy { it.id }
+
+        // Initial Firestore snapshot: tight 2nd-innings chase under heavy dot-ball & wicket pressure
+        val squeezeBalls = listOf(
+            BallEvent(sequence = 1L, overNumber = 0L, ballInOver = 1L, strikerId = "bat1", bowlerId = "bowl1", runsOffBat = 0L, isLegalDelivery = true).toMap(),
+            BallEvent(sequence = 2L, overNumber = 0L, ballInOver = 2L, strikerId = "bat1", bowlerId = "bowl1", runsOffBat = 0L, isLegalDelivery = true).toMap(),
+            BallEvent(sequence = 3L, overNumber = 0L, ballInOver = 3L, strikerId = "bat1", bowlerId = "bowl1", runsOffBat = 0L, isLegalDelivery = true).toMap(),
+            BallEvent(sequence = 4L, overNumber = 0L, ballInOver = 4L, strikerId = "bat1", bowlerId = "bowl1", isLegalDelivery = true, isWicket = true, dismissalType = DismissalType.BOWLED.wireValue, dismissedPlayerId = "bat1").toMap()
+        )
+        val initialMatch = Match(
+            id = "m_fs_live_1",
+            teamAId = "tB",
+            teamAShort = "AUS",
+            teamBId = "tA",
+            teamBShort = "IND",
+            battingTeamId = "tA",
+            bowlingTeamId = "tB",
+            innings1TeamId = "tB",
+            innings2TeamId = "tA",
+            oversPerInnings = 5L,
+            ballsPerOver = 6L,
+            playersPerSide = 6L,
+            currentInnings = 2L,
+            innings1Runs = 55L,
+            targetRuns = 56L,
+            innings2Runs = 20L,
+            innings2Wickets = 3L,
+            innings2LegalBalls = 16L,
+            bowlerId = "bowl1",
+            status = MatchStatus.LIVE.wireValue
+        )
+        val initialInnings = InningsDoc(
+            id = "2",
+            matchId = "m_fs_live_1",
+            inningsNumber = 2L,
+            totalRuns = 20L,
+            wickets = 3L,
+            legalBalls = 16L,
+            balls = squeezeBalls
+        )
+
+        val liveSnapshotState = mutableStateOf(
+            MatchIntelligenceEngine.analyze(initialMatch, initialInnings, players)
+        )
+        val initialIntel = liveSnapshotState.value
+        assertTrue("Expected elevated pressure >= 58%, got ${initialIntel.pressureScorePct}", initialIntel.pressureScorePct >= 58)
+        assertTrue("Expected win prob history checkpoints >= 2", initialIntel.winProbHistory.size >= 2)
+
+        composeTestRule.setContent {
+            val snap by remember { liveSnapshotState }
+            CreasePulseTheme(themeMode = AppThemeMode.DARK) {
+                WinProbabilityMomentumMeter(
+                    intelligence = snap,
+                    syncBadgeState = RoomSyncBadgeState.CLOUD_AND_ROOM_SYNCED,
+                    minimalMotionEnabled = true
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("win_prob_momentum_meter_card").assertExists()
+        composeTestRule.onNodeWithTag("firestore_live_sync_badge")
+            .assertTextContains("FIRESTORE LIVE", substring = true)
+        composeTestRule.onNodeWithTag("meter_win_prob_batting_pct").assertTextEquals("${initialIntel.battingWinPct}%")
+        composeTestRule.onNodeWithTag("meter_win_prob_bowling_pct").assertTextEquals("${initialIntel.bowlingWinPct}%")
+        composeTestRule.onNodeWithTag("meter_win_prob_bar").assertExists()
+        composeTestRule.onNodeWithTag("momentum_pressure_gauge_canvas").assertExists()
+        composeTestRule.onNodeWithTag("momentum_win_sparkline_canvas").assertExists()
+        composeTestRule.onNodeWithTag("momentum_pressure_pct_text").assertTextEquals("${initialIntel.pressureScorePct}%")
+
+        // Simulate real-time Firestore update: batter smashes 3 consecutive SIXES!
+        val blitzBalls = squeezeBalls + listOf(
+            BallEvent(sequence = 5L, overNumber = 0L, ballInOver = 5L, strikerId = "bat2", bowlerId = "bowl1", runsOffBat = 6L, isLegalDelivery = true).toMap(),
+            BallEvent(sequence = 6L, overNumber = 0L, ballInOver = 6L, strikerId = "bat2", bowlerId = "bowl1", runsOffBat = 6L, isLegalDelivery = true).toMap(),
+            BallEvent(sequence = 7L, overNumber = 1L, ballInOver = 1L, strikerId = "bat2", bowlerId = "bowl1", runsOffBat = 6L, isLegalDelivery = true).toMap()
+        )
+        val updatedMatch = initialMatch.copy(innings2Runs = 38L, innings2LegalBalls = 19L)
+        val updatedInnings = initialInnings.copy(totalRuns = 38L, legalBalls = 19L, balls = blitzBalls)
+        val updatedIntel = MatchIntelligenceEngine.analyze(updatedMatch, updatedInnings, players)
+
+        assertTrue(
+            "Expected batting win % to rise after 3 sixes (${initialIntel.battingWinPct} -> ${updatedIntel.battingWinPct})",
+            updatedIntel.battingWinPct > initialIntel.battingWinPct
+        )
+        assertTrue(
+            "Expected pressure to drop sharply after 3 sixes (${initialIntel.pressureScorePct} -> ${updatedIntel.pressureScorePct})",
+            updatedIntel.pressureScorePct < initialIntel.pressureScorePct
+        )
+        assertEquals(MomentumTrend.BATTING_SURGE, updatedIntel.momentumTrend)
+        assertTrue("Expected positive swing delta on 6", updatedIntel.winProbDeltaPct > 0)
+
+        liveSnapshotState.value = updatedIntel
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("meter_win_prob_batting_pct").assertTextEquals("${updatedIntel.battingWinPct}%")
+        composeTestRule.onNodeWithTag("meter_win_prob_bowling_pct").assertTextEquals("${updatedIntel.bowlingWinPct}%")
+        composeTestRule.onNodeWithTag("meter_win_prob_delta_badge")
+            .assertTextContains("+${updatedIntel.winProbDeltaPct}%", substring = true)
+        composeTestRule.onNodeWithTag("momentum_pressure_pct_text").assertTextEquals("${updatedIntel.pressureScorePct}%")
+        composeTestRule.onNodeWithTag("momentum_last6_summary_text")
+            .assertTextContains("3 bnd", substring = true)
+    }
+
+    @Test
+    fun `classic scoring console renders familiar tabular batters bowler this over and single panel keypad`() {
+        val virat = Player(id = "p1", teamId = "tA", name = "Virat")
+        val rohit = Player(id = "p2", teamId = "tA", name = "Rohit")
+        val bumrah = Player(id = "b1", teamId = "tB", name = "Bumrah")
+        val playersById = listOf(virat, rohit, bumrah).associateBy { it.id }
+
+        val match = Match(
+            id = "m_classic_ui",
+            teamAId = "tA",
+            teamAName = "India XI",
+            teamAShort = "IND",
+            teamBId = "tB",
+            teamBName = "Australia XI",
+            teamBShort = "AUS",
+            battingTeamId = "tA",
+            bowlingTeamId = "tB",
+            innings1TeamId = "tA",
+            innings2TeamId = "tB",
+            oversPerInnings = 20L,
+            ballsPerOver = 6L,
+            strikerId = "p1",
+            nonStrikerId = "p2",
+            bowlerId = "b1",
+            innings1Runs = 10L,
+            innings1Wickets = 0L,
+            innings1LegalBalls = 2L,
+            isFreeHit = true,
+            status = MatchStatus.LIVE.wireValue
+        )
+        val ball1 = BallEvent(
+            sequence = 1L,
+            overNumber = 0L,
+            ballInOver = 1L,
+            strikerId = "p1",
+            nonStrikerId = "p2",
+            bowlerId = "b1",
+            runsOffBat = 4L,
+            isLegalDelivery = true
+        )
+        val ball2 = BallEvent(
+            sequence = 2L,
+            overNumber = 0L,
+            ballInOver = 2L,
+            strikerId = "p1",
+            nonStrikerId = "p2",
+            bowlerId = "b1",
+            runsOffBat = 6L,
+            isLegalDelivery = true
+        )
+        val innings = InningsDoc(
+            id = "1",
+            matchId = "m_classic_ui",
+            inningsNumber = 1L,
+            totalRuns = 10L,
+            legalBalls = 2L,
+            balls = listOf(ball1.toMap(), ball2.toMap())
+        )
+        val batLines = CricketScoringEngine.extractBattingLines(innings, playersById, "p1", "p2")
+        val bowlLines = CricketScoringEngine.extractBowlingLines(innings, playersById, 6)
+        val intel = MatchIntelligenceEngine.analyze(match, innings, playersById)
+
+        var lastScoredRun = -1
+        var lastExtra: ExtraType? = null
+        var wicketOpened = false
+        var undoTapped = false
+        var penaltyTapped = false
+
+        composeTestRule.setContent {
+            var showTools by remember { mutableStateOf(false) }
+            CreasePulseTheme(themeMode = AppThemeMode.LIGHT) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    CompactClassicScoreHeader(
+                        match = match,
+                        battingTeamName = "India XI",
+                        intelligence = intel,
+                        onTapWinProbPill = {}
+                    )
+                    CreasePlayersCard(
+                        match = match,
+                        strikerPlayer = virat,
+                        nonStrikerPlayer = rohit,
+                        bowlerPlayer = bumrah,
+                        strikerLine = batLines.firstOrNull { it.playerId == "p1" },
+                        nonStrikerLine = batLines.firstOrNull { it.playerId == "p2" },
+                        bowlerLine = bowlLines.firstOrNull { it.playerId == "b1" },
+                        isAuthorizedScorer = true,
+                        isBeginnerMode = true,
+                        singleBatterSoloMode = false,
+                        onSwapStrike = {},
+                        onPickBatter = {},
+                        onPickBowler = {},
+                        onOpenManageNames = {},
+                        onRenameSinglePlayer = {},
+                        thisOverBalls = listOf(ball1, ball2),
+                        showThisOverStrip = true,
+                        ballPillContent = { b -> androidx.compose.material3.Text("${b.runsOffBat}") }
+                    )
+                    ClassicBallScoringPad(
+                        isCommitting = false,
+                        isBeginnerMode = true,
+                        singleBatterSoloMode = false,
+                        lastRecordedBall = ball2,
+                        onScoreRun = { lastScoredRun = it },
+                        onOpenExtra = { lastExtra = it },
+                        onOpenWicket = { wicketOpened = true },
+                        onSwapStrike = {},
+                        onPickBowler = {},
+                        onEndInnings = {},
+                        onOpenMoreTools = { showTools = true },
+                        onUndo = { undoTapped = true }
+                    )
+                }
+                if (showTools) {
+                    MatchToolsSheetDialog(
+                        isAuthorizedScorer = true,
+                        isLive = true,
+                        isCommitting = false,
+                        isBeginnerMode = true,
+                        themeMode = AppThemeMode.LIGHT,
+                        soundCuesEnabled = true,
+                        hapticsEnabled = true,
+                        minimalMotionEnabled = false,
+                        captureShotWheel = false,
+                        declaredOneRunWallEnabled = false,
+                        dlsApplied = false,
+                        onDismiss = { showTools = false },
+                        onScorePenaltyFive = { penaltyTapped = true },
+                        onScoreDeclaredWallRun = {},
+                        onToggleShotWheel = {},
+                        onToggleBeginnerMode = {},
+                        onCycleThemeMode = {},
+                        onToggleSound = {},
+                        onToggleHaptics = {},
+                        onToggleMinimalMotion = {},
+                        onStartGuidedTour = {},
+                        onOpenBeginnerGuide = {},
+                        onOpenRuleBook = {},
+                        onOpenDlsCalculator = {},
+                        onOpenShareScorecard = {},
+                        onOpenOfflineQr = {},
+                        onOpenManageNames = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Verify Compact Classic Score Header
+        composeTestRule.onNodeWithTag("classic_score_header").assertExists()
+        composeTestRule.onNodeWithTag("classic_score_runs_wickets").assertTextEquals("10/0")
+        composeTestRule.onNodeWithTag("classic_free_hit_pill").assertExists()
+        composeTestRule.onNodeWithTag("classic_win_prob_pill").assertExists()
+
+        // 2. Verify familiar tabular Batter & Bowler headers and This Over strip
+        composeTestRule.onNodeWithTag("crease_batter_table_header").assertExists()
+        composeTestRule.onNodeWithTag("crease_bowler_table_header").assertExists()
+        composeTestRule.onNodeWithTag("crease_this_over_strip").assertExists()
+        composeTestRule.onNodeWithTag("crease_striker_row")
+            .assert(SemanticsMatcher.expectValue(IsOnStrikeKey, true))
+            .assertTextContains("Virat *", substring = true)
+
+        // 3. Verify 1-tap classic scoring keypad (Runs, Leg Bye, Wicket, Undo, More Tools)
+        composeTestRule.onNodeWithTag("ball_4").performScrollTo().performClick()
+        assertEquals(4, lastScoredRun)
+
+        composeTestRule.onNodeWithTag("ball_leg_bye").performScrollTo().performClick()
+        assertEquals(ExtraType.LEG_BYE, lastExtra)
+
+        composeTestRule.onNodeWithTag("ball_wicket").performScrollTo().performClick()
+        assertTrue(wicketOpened)
+
+        composeTestRule.onNodeWithTag("prominent_undo_button").performScrollTo().performClick()
+        assertTrue(undoTapped)
+
+        // 4. Open More Tools dialog and trigger +5 Penalty Runs
+        composeTestRule.onNodeWithTag("scoring_more_actions_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("match_tools_dialog").assertExists()
+        composeTestRule.onNodeWithTag("ball_penalty_5").performClick()
+        assertTrue(penaltyTapped)
+    }
 }
+
+
 
 

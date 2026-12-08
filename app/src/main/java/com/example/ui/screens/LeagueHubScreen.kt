@@ -105,7 +105,9 @@ import com.example.data.model.Player
 import com.example.data.model.PlayerRole
 import com.example.data.model.Team
 import com.example.domain.CricketScoringEngine
+import com.example.domain.MatchIntelligenceEngine
 import com.example.domain.OfflineQrCodeCodec
+import com.example.ui.components.CompactWinProbabilityStrip
 import com.example.ui.components.MatchArchivesSection
 import com.example.ui.components.SavedSquadsSection
 import com.example.ui.state.UiState
@@ -1807,6 +1809,16 @@ private fun MatchSummaryCard(
         ) {
             Text(team2Name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(inn2Text, style = MaterialTheme.typography.labelMedium, color = cricketColors.boundaryFour, fontWeight = FontWeight.Bold)
+        }
+
+        if (isLive) {
+            val liveIntel = remember(match) {
+                MatchIntelligenceEngine.analyze(match, null, emptyMap())
+            }
+            CompactWinProbabilityStrip(
+                intelligence = liveIntel,
+                modifier = Modifier.testTag("match_card_win_prob_${match.id}")
+            )
         }
 
         if (match.resultText.isNotBlank()) {

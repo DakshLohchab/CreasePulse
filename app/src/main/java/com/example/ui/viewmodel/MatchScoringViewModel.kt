@@ -18,6 +18,8 @@ import com.example.domain.CricketCelebrations
 import com.example.domain.DeliveryCelebration
 import com.example.domain.DeliveryInput
 import com.example.domain.DeliveryOutcome
+import com.example.domain.MatchIntelligenceEngine
+import com.example.domain.MatchIntelligenceSnapshot
 import com.example.ui.feedback.SensoryTriggerEvent
 import com.example.ui.feedback.StadiumFeedbackController
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -204,6 +206,26 @@ class MatchScoringViewModel(
             cloudTeams.ifEmpty { cachedTeams }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
     }
+
+    /**
+     * Real-time Win Probability & Momentum Pressure stream derived directly from
+     * live Firestore match & innings snapshot listeners (with Room offline continuity).
+     */
+    val matchIntelligence: StateFlow<MatchIntelligenceSnapshot?> = combine(
+        match,
+        innings1,
+        innings2,
+        players
+    ) { currentMatch, inn1, inn2, playerList ->
+        currentMatch?.let { m ->
+            val activeInnings = if (m.currentInnings == 1L) inn1 else inn2
+            MatchIntelligenceEngine.analyze(
+                match = m,
+                activeInnings = activeInnings,
+                playersById = playerList.associateBy { it.id }
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
     private val _isCommitting = MutableStateFlow(false)
     val isCommitting: StateFlow<Boolean> = _isCommitting.asStateFlow()

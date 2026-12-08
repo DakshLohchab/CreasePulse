@@ -30,22 +30,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,8 +50,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -73,12 +63,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -99,29 +89,30 @@ import com.example.data.model.Player
 import com.example.domain.BatterMatchLine
 import com.example.domain.BowlerMatchLine
 import com.example.domain.CelebrationTier
-import com.example.domain.CricketCalculators
 import com.example.domain.CricketCelebrations
 import com.example.domain.CricketScoringEngine
 import com.example.domain.DeliveryCelebration
 import com.example.domain.DeliveryInput
 import com.example.domain.MatchIntelligenceEngine
 import com.example.domain.MatchIntelligenceSnapshot
-import com.example.ui.components.BroadcastHeroScoreboard
+import com.example.ui.components.ClassicBallScoringPad
+import com.example.ui.components.CompactClassicScoreHeader
 import com.example.ui.components.CreasePlayersCard
 import com.example.ui.components.DeliveryCelebrationBanner
 import com.example.ui.components.GuidedScoringCoachOverlay
 import com.example.ui.components.GuidedScoringStep
 import com.example.ui.components.LivePartnershipDashboard
 import com.example.ui.components.ManhattanBarChart
+import com.example.ui.components.MatchToolsSheetDialog
 import com.example.ui.components.ProminentUndoBallButton
-import com.example.ui.components.QuickTapScoringStrip
 import com.example.ui.components.StadiumConfettiOverlay
 import com.example.ui.components.WagonWheelCanvas
+import com.example.ui.components.WinProbabilityMomentumMeter
 import com.example.ui.components.WormComparisonChart
 import com.example.ui.feedback.StadiumFeedbackController
-import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalCricketColors
 import com.example.ui.viewmodel.MatchScoringViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,6 +145,7 @@ fun MatchScoringScreen(
     val minimalMotionEnabled by viewModel.minimalMotionEnabled.collectAsStateWithLifecycle()
     val sensoryTrigger by viewModel.sensoryTrigger.collectAsStateWithLifecycle()
     val guidedScoringCompleted by viewModel.guidedScoringCompleted.collectAsStateWithLifecycle()
+    val liveIntelligence by viewModel.matchIntelligence.collectAsStateWithLifecycle()
 
     val haptic = LocalHapticFeedback.current
     var activeConfettiEventId by remember { mutableStateOf<Long?>(null) }
@@ -204,6 +196,7 @@ fun MatchScoringScreen(
     var showShareScorecardDialog by remember { mutableStateOf(false) }
     var showManageAllNamesDialog by remember { mutableStateOf(false) }
     var showOfflineQrDialog by remember { mutableStateOf(false) }
+    var showMatchToolsDialog by remember { mutableStateOf(false) }
     var playerToRename by remember { mutableStateOf<Player?>(null) }
     var inspectedPlayer by remember { mutableStateOf<Player?>(null) }
 
@@ -331,98 +324,52 @@ fun MatchScoringScreen(
                             )
                         }
                     } else {
-                    IconButton(
-                        onClick = { viewModel.cycleThemeMode() },
-                        modifier = Modifier.testTag("match_theme_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = when (themeMode) {
-                                AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
-                                AppThemeMode.LIGHT -> Icons.Filled.LightMode
-                                AppThemeMode.DARK -> Icons.Filled.DarkMode
-                            },
-                            contentDescription = "Switch theme (${themeMode.label})",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showRuleBookDialog = true },
-                        modifier = Modifier.testTag("match_rulebook_button")
-                    ) {
-                        Icon(
-                            Icons.Filled.MenuBook,
-                            contentDescription = "Cricket Rule Book & Umpire AI",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showShareScorecardDialog = true },
-                        modifier = Modifier.testTag("match_share_button")
-                    ) {
-                        Icon(
-                            Icons.Filled.Share,
-                            contentDescription = "Share scorecard summary or image",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showOfflineQrDialog = true },
-                        modifier = Modifier.testTag("match_offline_qr_button")
-                    ) {
-                        Icon(
-                            Icons.Filled.QrCode2,
-                            contentDescription = "Share offline QR live score",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showBeginnerGuideDialog = true },
-                        modifier = Modifier.testTag("scoring_help_button")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = "First-time scorer guide",
-                            tint = LocalCricketColors.current.maximumSix
-                        )
-                    }
-                    if (isAuthorizedScorer) {
+                        if (currentMatch != null && currentMatch.status == MatchStatus.LIVE.wireValue) {
+                            if (isAuthorizedScorer) {
+                                IconButton(
+                                    onClick = { viewModel.undoLastBall() },
+                                    enabled = !isCommitting,
+                                    modifier = Modifier.testTag("undo_ball_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo last ball")
+                                }
+                                if (!isActiveScorerOnMatch && !viewModel.isLocalGullyMatch) {
+                                    TextButton(onClick = { viewModel.claimActiveScoring() }) {
+                                        Text("Claim", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            } else if (!viewModel.isLocalGullyMatch) {
+                                OutlinedButton(
+                                    onClick = { showTakeoverPinDialog = true },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(end = 4.dp).testTag("match_takeover_button")
+                                ) {
+                                    Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Take Over", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
                         IconButton(
-                            onClick = { showManageAllNamesDialog = true },
-                            modifier = Modifier.testTag("edit_all_player_names_button")
+                            onClick = { showShareScorecardDialog = true },
+                            modifier = Modifier.testTag("match_share_button")
                         ) {
                             Icon(
-                                Icons.Filled.Edit,
-                                contentDescription = "Edit team player names",
+                                Icons.Filled.Share,
+                                contentDescription = "Share scorecard summary or image",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                    }
-                    if (currentMatch != null && currentMatch.status == MatchStatus.LIVE.wireValue) {
-                        if (isAuthorizedScorer) {
-                            IconButton(
-                                onClick = { viewModel.undoLastBall() },
-                                enabled = !isCommitting,
-                                modifier = Modifier.testTag("undo_ball_button")
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo last ball")
-                            }
-                            if (!isActiveScorerOnMatch && !viewModel.isLocalGullyMatch) {
-                                TextButton(onClick = { viewModel.claimActiveScoring() }) {
-                                    Text("Claim", color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        } else if (!viewModel.isLocalGullyMatch) {
-                            OutlinedButton(
-                                onClick = { showTakeoverPinDialog = true },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.padding(end = 8.dp).testTag("match_takeover_button")
-                            ) {
-                                Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Take Over", style = MaterialTheme.typography.labelSmall)
-                            }
+                        IconButton(
+                            onClick = { showMatchToolsDialog = true },
+                            modifier = Modifier.testTag("match_more_tools_button")
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = "More match tools and settings",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
                         }
-                    }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -454,7 +401,7 @@ fun MatchScoringScreen(
         val bowlingLines = remember(activeInnings, playersById, bpo) {
             CricketScoringEngine.extractBowlingLines(activeInnings, playersById, bpo)
         }
-        val intelligence = remember(currentMatch, activeInnings, playersById) {
+        val intelligence = liveIntelligence ?: remember(currentMatch, activeInnings, playersById) {
             MatchIntelligenceEngine.analyze(currentMatch, activeInnings, playersById)
         }
 
@@ -474,10 +421,10 @@ fun MatchScoringScreen(
                         containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.primary
                     ) {
-                        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(if (isBeginnerMode) "1. Score" else "Live") })
-                        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(if (isBeginnerMode) "2. Card" else "Scorecard") })
-                        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(if (isBeginnerMode) "3. Graphs" else "Charts") })
-                        Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(if (isBeginnerMode) "4. Log" else "Wheel & Log") })
+                        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Live") })
+                        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Scorecard") })
+                        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Charts") })
+                        Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Log") })
                     }
                 }
 
@@ -494,50 +441,30 @@ fun MatchScoringScreen(
                             battingLines = battingLines,
                             bowlingLines = bowlingLines,
                             intelligence = intelligence,
+                            roomSyncBadgeState = roomSyncBadgeState,
                             isAuthorizedScorer = isAuthorizedScorer,
                             isCommitting = isCommitting,
                             isBeginnerMode = isBeginnerMode,
                             isGuidedTourActive = isGuidedTourActive,
                             guidedStep = guidedStep,
-                            onStartGuidedTour = {
-                                selectedTab = 0
-                                guidedStep = GuidedScoringStep.SCOREBOARD
-                                firstBallRecordedInTour = false
-                                isGuidedTourActive = true
-                            },
                             onRegisterGuidedTarget = { step, rect ->
                                 guidedTargetBounds[step] = rect
                             },
-                            onToggleBeginnerMode = { viewModel.setBeginnerMode(!isBeginnerMode) },
-                            soundCuesEnabled = soundCuesEnabled,
-                            hapticsEnabled = hapticsEnabled,
                             minimalMotionEnabled = minimalMotionEnabled,
-                            onToggleSound = { viewModel.setSoundCuesEnabled(!soundCuesEnabled) },
-                            onToggleHaptics = { viewModel.setHapticsEnabled(!hapticsEnabled) },
-                            onToggleMinimalMotion = { viewModel.setMinimalMotionEnabled(!minimalMotionEnabled) },
                             singleBatterSoloMode = singleBatterSoloMode,
-                            declaredOneRunWallEnabled = declaredOneRunWallEnabled,
                             activeCelebration = activeCelebration,
                             onDismissCelebration = { viewModel.dismissCelebration() },
-                            captureShotWheel = captureShotWheel,
-                            onToggleShotWheel = { captureShotWheel = it },
-                            onOpenBeginnerGuide = { showBeginnerGuideDialog = true },
-                            onOpenRuleBook = { showRuleBookDialog = true },
-                            onOpenDlsCalculator = { showDlsDialog = true },
+                            onOpenMoreTools = { showMatchToolsDialog = true },
                             onOpenSuperOverSetup = { showSuperOverDialog = true },
                             onOpenShareScorecard = { showShareScorecardDialog = true },
-                            onOpenOfflineQr = { showOfflineQrDialog = true },
                             onOpenManageNames = { showManageAllNamesDialog = true },
                             onRenameSinglePlayer = { p -> playerToRename = p },
                             onScoreRun = { runs ->
-                                if (!isBeginnerMode && captureShotWheel && runs > 0) {
+                                if (captureShotWheel && runs > 0) {
                                     pendingShotRuns = runs
                                 } else {
                                     viewModel.scoreBall(DeliveryInput(runsOffBat = runs))
                                 }
-                            },
-                            onScorePenaltyFive = {
-                                viewModel.scoreBall(DeliveryInput(extraType = ExtraType.PENALTY))
                             },
                             onOpenExtra = { pendingExtraDialog = it },
                             onOpenWicket = { showWicketDialog = true },
@@ -563,6 +490,9 @@ fun MatchScoringScreen(
                             innings1 = innings1,
                             innings2 = innings2,
                             playersById = playersById,
+                            intelligence = intelligence,
+                            roomSyncBadgeState = roomSyncBadgeState,
+                            minimalMotionEnabled = minimalMotionEnabled,
                             isBeginnerMode = isBeginnerMode,
                             singleBatterSoloMode = singleBatterSoloMode
                         )
@@ -863,6 +793,47 @@ fun MatchScoringScreen(
             onDismiss = { showShareScorecardDialog = false }
         )
     }
+
+    if (showMatchToolsDialog && currentMatchVal != null) {
+        MatchToolsSheetDialog(
+            isAuthorizedScorer = isAuthorizedScorer,
+            isLive = currentMatchVal.status == MatchStatus.LIVE.wireValue,
+            isCommitting = isCommitting,
+            isBeginnerMode = isBeginnerMode,
+            themeMode = themeMode,
+            soundCuesEnabled = soundCuesEnabled,
+            hapticsEnabled = hapticsEnabled,
+            minimalMotionEnabled = minimalMotionEnabled,
+            captureShotWheel = captureShotWheel,
+            declaredOneRunWallEnabled = declaredOneRunWallEnabled,
+            dlsApplied = currentMatchVal.dlsApplied,
+            onDismiss = { showMatchToolsDialog = false },
+            onScorePenaltyFive = {
+                viewModel.scoreBall(DeliveryInput(extraType = ExtraType.PENALTY))
+            },
+            onScoreDeclaredWallRun = {
+                viewModel.scoreBall(DeliveryInput(runsOffBat = 1))
+            },
+            onToggleShotWheel = { captureShotWheel = it },
+            onToggleBeginnerMode = { viewModel.setBeginnerMode(!isBeginnerMode) },
+            onCycleThemeMode = { viewModel.cycleThemeMode() },
+            onToggleSound = { viewModel.setSoundCuesEnabled(!soundCuesEnabled) },
+            onToggleHaptics = { viewModel.setHapticsEnabled(!hapticsEnabled) },
+            onToggleMinimalMotion = { viewModel.setMinimalMotionEnabled(!minimalMotionEnabled) },
+            onStartGuidedTour = {
+                selectedTab = 0
+                guidedStep = GuidedScoringStep.SCOREBOARD
+                firstBallRecordedInTour = false
+                isGuidedTourActive = true
+            },
+            onOpenBeginnerGuide = { showBeginnerGuideDialog = true },
+            onOpenRuleBook = { showRuleBookDialog = true },
+            onOpenDlsCalculator = { showDlsDialog = true },
+            onOpenShareScorecard = { showShareScorecardDialog = true },
+            onOpenOfflineQr = { showOfflineQrDialog = true },
+            onOpenManageNames = { showManageAllNamesDialog = true }
+        )
+    }
 }
 
 @Composable
@@ -873,36 +844,23 @@ private fun LiveScoringTab(
     battingLines: List<BatterMatchLine>,
     bowlingLines: List<BowlerMatchLine>,
     intelligence: MatchIntelligenceSnapshot,
+    roomSyncBadgeState: RoomSyncBadgeState,
     isAuthorizedScorer: Boolean,
     isCommitting: Boolean,
     isBeginnerMode: Boolean,
     isGuidedTourActive: Boolean,
     guidedStep: GuidedScoringStep,
-    onStartGuidedTour: () -> Unit,
     onRegisterGuidedTarget: (GuidedScoringStep, Rect) -> Unit,
-    onToggleBeginnerMode: () -> Unit,
-    soundCuesEnabled: Boolean,
-    hapticsEnabled: Boolean,
     minimalMotionEnabled: Boolean,
-    onToggleSound: () -> Unit,
-    onToggleHaptics: () -> Unit,
-    onToggleMinimalMotion: () -> Unit,
     singleBatterSoloMode: Boolean,
-    declaredOneRunWallEnabled: Boolean,
     activeCelebration: DeliveryCelebration?,
     onDismissCelebration: () -> Unit,
-    captureShotWheel: Boolean,
-    onToggleShotWheel: (Boolean) -> Unit,
-    onOpenBeginnerGuide: () -> Unit,
-    onOpenRuleBook: () -> Unit,
-    onOpenDlsCalculator: () -> Unit,
+    onOpenMoreTools: () -> Unit,
     onOpenSuperOverSetup: () -> Unit,
     onOpenShareScorecard: () -> Unit,
-    onOpenOfflineQr: () -> Unit,
     onOpenManageNames: () -> Unit,
     onRenameSinglePlayer: (Player) -> Unit,
     onScoreRun: (Int) -> Unit,
-    onScorePenaltyFive: () -> Unit,
     onOpenExtra: (ExtraType) -> Unit,
     onOpenWicket: () -> Unit,
     onSwapStrike: () -> Unit,
@@ -914,6 +872,7 @@ private fun LiveScoringTab(
     onTakeOverScoring: () -> Unit
 ) {
     val cricketColors = LocalCricketColors.current
+    val coroutineScope = rememberCoroutineScope()
     val battingTeamName = if (match.battingTeamId == match.teamAId) match.teamAName else match.teamBName
     val thisOverBalls = remember(activeInnings, match.ballsPerOver) {
         CricketScoringEngine.currentOverBalls(activeInnings, match.ballsPerOver)
@@ -946,120 +905,28 @@ private fun LiveScoringTab(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Top Easy Mode / Guided Tour / Quick Tools Bar (Hidden during Guided Scoring Mode so zero menus distract)
-        if (!isGuidedTourActive) {
-            item(key = "utility_bar") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    item {
-                        FilterChip(
-                            selected = isBeginnerMode,
-                            onClick = onToggleBeginnerMode,
-                            label = {
-                                Text(
-                                    text = if (isBeginnerMode) "Easy Mode: ON" else "Pro Mode: ON",
-                                    fontWeight = FontWeight.Bold
-                                )
-                            },
-                            modifier = Modifier.testTag("toggle_beginner_mode_chip")
-                        )
-                    }
-                    if (isAuthorizedScorer && match.status == MatchStatus.LIVE.wireValue) {
-                        item {
-                            OutlinedButton(
-                                onClick = onStartGuidedTour,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .height(36.dp)
-                                    .testTag("start_guided_scoring_button")
-                            ) {
-                                Icon(
-                                    Icons.Filled.School,
-                                    contentDescription = null,
-                                    tint = cricketColors.liveEmerald,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    "Guided Tour",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cricketColors.liveEmerald,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                item {
-                    OutlinedButton(
-                        onClick = onOpenBeginnerGuide,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Icon(Icons.Filled.School, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("How to Score", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                item {
-                    OutlinedButton(
-                        onClick = onOpenRuleBook,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp).testTag("live_rulebook_pill")
-                    ) {
-                        Icon(Icons.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Rules & AI", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                item {
-                    OutlinedButton(
-                        onClick = onOpenDlsCalculator,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp).testTag("live_dls_pill")
-                    ) {
-                        Icon(Icons.Filled.Cloud, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (match.dlsApplied) "DLS Applied" else "Rain / DLS", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                item {
-                    OutlinedButton(
-                        onClick = onOpenShareScorecard,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp).testTag("live_share_pill")
-                    ) {
-                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Share Card", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-        }
-
-        // 2. Broadcast Scoreboard Hero Card (Guided Step 1 Spotlight Target)
+        // 1. Compact Classic Score Header (Guided Step 1 Spotlight Target)
         item(key = "scoreboard") {
-            BroadcastHeroScoreboard(
+            CompactClassicScoreHeader(
                 match = match,
                 battingTeamName = battingTeamName,
                 intelligence = intelligence,
-                thisOverBalls = thisOverBalls,
-                isBeginnerMode = isBeginnerMode,
-                minimalMotionEnabled = minimalMotionEnabled,
-                onOpenOfflineQr = onOpenOfflineQr,
-                ballPillContent = { ball -> BallPill(ball) },
+                onTapWinProbPill = {
+                    coroutineScope.launch {
+                        val insightsIdx = if (isAuthorizedScorer) 4 else 3
+                        listState.animateScrollToItem(insightsIdx)
+                    }
+                },
                 modifier = Modifier.onGloballyPositioned { coords ->
                     onRegisterGuidedTarget(GuidedScoringStep.SCOREBOARD, coords.boundsInRoot())
                 }
             )
         }
 
-        // 3. Animated Milestone & Ball Event Emoji Appreciation Banner
+        // 2. Animated Milestone & Ball Event Emoji Appreciation Banner (collapses to 0dp when idle)
         item(key = "celebration") {
             DeliveryCelebrationBanner(
                 celebration = activeCelebration,
@@ -1068,88 +935,9 @@ private fun LiveScoringTab(
             )
         }
 
-        // 4. Beginner Step-by-Step Coach Banner (hidden while Interactive Guided Overlay is active)
-        if (isBeginnerMode && !isGuidedTourActive && match.status == MatchStatus.LIVE.wireValue && isAuthorizedScorer) {
-            item(key = "easy_banner") {
-                val nextOverBallText = "${match.activeLegalBalls / match.ballsPerOver}.${(match.activeLegalBalls % match.ballsPerOver) + 1}"
-                val (coachTitle, coachDetail) = when {
-                    match.strikerId.isBlank() ->
-                        "Step: Pick the Next Batter" to "A wicket fell! Tap 'Pick Next Batter' below to choose who walks in to bat."
-                    match.bowlerId.isBlank() ->
-                        "Step: Pick the Next Bowler" to "Over complete! Tap 'Pick Next Bowler' below to choose who bowls the next over."
-                    match.isFreeHit ->
-                        "FREE HIT on Ball $nextOverBallText!" to "Previous ball was a No-Ball. Batter CANNOT be out Bowled or Caught on this ball — only Run Out!"
-                    match.activeLegalBalls == 0L && thisOverBalls.isEmpty() ->
-                        "Ready for Ball 0.1 — Just Tap What Happens!" to "${bowlerPlayer?.name ?: "Bowler"} to ${strikerPlayer?.name ?: "Striker"} • Tap 0, 1, 2, 4, 6, Wide, or OUT below."
-                    else ->
-                        "Ball $nextOverBallText • ${bowlerPlayer?.name ?: "Bowler"} to ${strikerPlayer?.name ?: "Striker"}" to "Tap the runs scored on this ball below, or tap Wide / No-Ball / OUT. Made a mistake? Tap Undo anytime!"
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cricketColors.maximumSix.copy(alpha = 0.12f))
-                        .border(1.dp, cricketColors.maximumSix.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                        .padding(12.dp)
-                        .testTag("easy_step_coach_banner"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(
-                                Icons.Filled.School,
-                                contentDescription = null,
-                                tint = cricketColors.maximumSix,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = coachTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = cricketColors.maximumSix,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        TextButton(
-                            onClick = onOpenBeginnerGuide,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Help ?", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    Text(
-                        text = coachDetail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (match.strikerId.isBlank()) {
-                        Button(
-                            onClick = onPickBatter,
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
-                        ) {
-                            Text("Pick Next Batter Now", fontWeight = FontWeight.Bold)
-                        }
-                    } else if (match.bowlerId.isBlank()) {
-                        Button(
-                            onClick = onPickBowler,
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
-                        ) {
-                            Text("Pick Next Bowler Now", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Completed / Innings Break Banners OR Primary Scoring Keypad (Above the Fold!)
+        // 3. Completed / Innings Break Banners OR Classic Single-Screen Scoring Console
         if (match.status == MatchStatus.COMPLETED.wireValue) {
-            item {
+            item(key = "match_completed_banner") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1203,7 +991,7 @@ private fun LiveScoringTab(
                 }
             }
         } else if (match.status == MatchStatus.INNINGS_BREAK.wireValue) {
-            item {
+            item(key = "innings_break_banner") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1236,8 +1024,30 @@ private fun LiveScoringTab(
                 }
             }
         } else {
-            // Active Batters & Bowler Card — Green Background = On Strike, Tap Either Batter to Swap Strike!
-            // (Guided Step 2 Spotlight Target)
+            // Only show a focused 1-tap action CTA when a new batter or bowler is required right now
+            if (isAuthorizedScorer && (match.strikerId.isBlank() || match.bowlerId.isBlank())) {
+                item(key = "required_selection_prompt") {
+                    val needsBatter = match.strikerId.isBlank()
+                    Button(
+                        onClick = if (needsBatter) onPickBatter else onPickBowler,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cricketColors.maximumSix,
+                            contentColor = cricketColors.onAccentChip
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag(if (needsBatter) "prompt_pick_next_batter_btn" else "prompt_pick_next_bowler_btn")
+                    ) {
+                        Text(
+                            text = if (needsBatter) "Wicket Fell — Tap to Pick Next Batter" else "Over Complete — Tap to Pick Next Bowler",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+
+            // Familiar Tabular Batters, Bowler & This Over Card (Guided Step 2 Spotlight Target)
             item(key = "crease_players") {
                 CreasePlayersCard(
                     match = match,
@@ -1255,32 +1065,24 @@ private fun LiveScoringTab(
                     onPickBowler = onPickBowler,
                     onOpenManageNames = onOpenManageNames,
                     onRenameSinglePlayer = onRenameSinglePlayer,
+                    thisOverBalls = thisOverBalls,
+                    showThisOverStrip = true,
+                    ballPillContent = { ball -> BallPill(ball) },
                     modifier = Modifier.onGloballyPositioned { coords ->
                         onRegisterGuidedTarget(GuidedScoringStep.STRIKER_CREASE, coords.boundsInRoot())
                     }
                 )
             }
 
-            // Pro-Mode Only Quick-Tap Strip (hidden in Easy Mode and Guided Tour so zero duplicate button bars!)
-            if (!isBeginnerMode && !isGuidedTourActive && isAuthorizedScorer) {
-                item(key = "quick_tap_strip") {
-                    QuickTapScoringStrip(
-                        isCommitting = isCommitting,
-                        soundCuesEnabled = soundCuesEnabled,
-                        hapticsEnabled = hapticsEnabled,
-                        minimalMotionEnabled = minimalMotionEnabled,
-                        onToggleSound = onToggleSound,
-                        onToggleHaptics = onToggleHaptics,
-                        onToggleMinimalMotion = onToggleMinimalMotion,
-                        onScoreRun = onScoreRun,
-                        onOpenWide = { onOpenExtra(ExtraType.WIDE) },
-                        onOpenWicket = onOpenWicket
+            // Classic Single-Panel Scoring Pad OR Spectator Takeover View (Guided Step 3 & 4 Target)
+            if (!isAuthorizedScorer) {
+                item(key = "spectator_win_prob_meter") {
+                    WinProbabilityMomentumMeter(
+                        intelligence = intelligence,
+                        syncBadgeState = roomSyncBadgeState,
+                        minimalMotionEnabled = minimalMotionEnabled
                     )
                 }
-            }
-
-            // Primary Ball Scoring Console (Guided Step 3 Spotlight Target)
-            if (!isAuthorizedScorer) {
                 item(key = "spectator_banner") {
                     Column(
                         modifier = Modifier
@@ -1309,213 +1111,40 @@ private fun LiveScoringTab(
                 }
             } else {
                 item(key = "ball_keypad") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, cricketColors.cardBorder, RoundedCornerShape(18.dp))
-                            .padding(12.dp)
-                            .onGloballyPositioned { coords ->
-                                onRegisterGuidedTarget(GuidedScoringStep.FIRST_BALL_KEYPAD, coords.boundsInRoot())
-                            },
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (!isBeginnerMode) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(
-                                        checked = captureShotWheel,
-                                        onCheckedChange = onToggleShotWheel
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Wagon Wheel Tag", style = MaterialTheme.typography.bodyMedium)
-                                }
-                            } else {
-                                Text(
-                                    text = "TAP WHAT HAPPENED ON THIS BALL:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (!singleBatterSoloMode) {
-                                OutlinedButton(
-                                    onClick = onSwapStrike,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(36.dp)
-                                ) {
-                                    Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap strike", modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        if (isBeginnerMode) "Swap Batters" else "Swap",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
+                    ClassicBallScoringPad(
+                        isCommitting = isCommitting,
+                        isBeginnerMode = isBeginnerMode,
+                        singleBatterSoloMode = singleBatterSoloMode,
+                        lastRecordedBall = lastRecordedBall,
+                        onScoreRun = onScoreRun,
+                        onOpenExtra = onOpenExtra,
+                        onOpenWicket = onOpenWicket,
+                        onSwapStrike = onSwapStrike,
+                        onPickBowler = onPickBowler,
+                        onEndInnings = onEndInnings,
+                        onOpenMoreTools = onOpenMoreTools,
+                        onUndo = onUndo,
+                        onRegisterUndoTarget = { rect ->
+                            onRegisterGuidedTarget(GuidedScoringStep.UNDO_AND_READY, rect)
+                        },
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            onRegisterGuidedTarget(GuidedScoringStep.FIRST_BALL_KEYPAD, coords.boundsInRoot())
                         }
-
-                        // Row 1: 0, 1, 2, 3
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ScoreRunButton(
-                                mainText = "0",
-                                subText = if (isBeginnerMode) "NO RUN" else "DOT",
-                                bgColor = MaterialTheme.colorScheme.surface,
-                                fgColor = MaterialTheme.colorScheme.onSurface,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_0")
-                            ) { onScoreRun(0) }
-                            ScoreRunButton(
-                                mainText = "1",
-                                subText = if (isBeginnerMode) "1 RUN" else "RUN",
-                                bgColor = MaterialTheme.colorScheme.surface,
-                                fgColor = MaterialTheme.colorScheme.primary,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_1")
-                            ) { onScoreRun(1) }
-                            ScoreRunButton(
-                                mainText = "2",
-                                subText = if (isBeginnerMode) "2 RUNS" else "RUNS",
-                                bgColor = MaterialTheme.colorScheme.surface,
-                                fgColor = MaterialTheme.colorScheme.primary,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_2")
-                            ) { onScoreRun(2) }
-                            ScoreRunButton(
-                                mainText = "3",
-                                subText = if (isBeginnerMode) "3 RUNS" else "RUNS",
-                                bgColor = MaterialTheme.colorScheme.surface,
-                                fgColor = MaterialTheme.colorScheme.primary,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_3")
-                            ) { onScoreRun(3) }
-                        }
-
-                        // Row 2: 4, 6, WICKET
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ScoreRunButton(
-                                mainText = "4 ⚡",
-                                subText = if (isBeginnerMode) "FOUR!" else "FOUR",
-                                bgColor = cricketColors.boundaryFour.copy(alpha = 0.16f),
-                                fgColor = cricketColors.boundaryFour,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_4")
-                            ) { onScoreRun(4) }
-                            ScoreRunButton(
-                                mainText = "6 🚀",
-                                subText = if (isBeginnerMode) "SIXER!" else "SIX",
-                                bgColor = cricketColors.maximumSix.copy(alpha = 0.18f),
-                                fgColor = cricketColors.maximumSix,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_6")
-                            ) { onScoreRun(6) }
-                            ScoreRunButton(
-                                mainText = "OUT ☝️",
-                                subText = if (isBeginnerMode) "WICKET FELL" else "WICKET",
-                                bgColor = cricketColors.wicket.copy(alpha = 0.18f),
-                                fgColor = cricketColors.wicket,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1.2f).testTag("ball_wicket")
-                            ) { onOpenWicket() }
-                        }
-
-                        // Row 3: WD, NB, BYE/LB, END INN
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ExtraActionButton(
-                                label = if (isBeginnerMode) "🙅 Wide (+1)" else "🙅 WD",
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_wd")
-                            ) { onOpenExtra(ExtraType.WIDE) }
-                            ExtraActionButton(
-                                label = if (isBeginnerMode) "🚨 No-Ball" else "🚨 NB",
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_nb")
-                            ) { onOpenExtra(ExtraType.NO_BALL) }
-                            ExtraActionButton(
-                                label = if (isBeginnerMode) "Bye / Leg" else "B / LB",
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_bye")
-                            ) { onOpenExtra(ExtraType.BYE) }
-                            OutlinedButton(
-                                onClick = onEndInnings,
-                                enabled = !isCommitting,
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("end_innings_button")
-                            ) {
-                                Text(
-                                    if (isBeginnerMode) "End Inn" else "Declare",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-
-                        // Prominent Full-Width Undo Last Ball Button (Guided Step 4 Spotlight Target)
-                        ProminentUndoBallButton(
-                            lastBall = lastRecordedBall,
-                            isCommitting = isCommitting,
-                            onUndo = onUndo,
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                onRegisterGuidedTarget(GuidedScoringStep.UNDO_AND_READY, coords.boundsInRoot())
-                            }
-                        )
-
-                        // Row 4: Bowler / Special Rules Row (+5 Penalty, 1D Wall Run, Change Bowler)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onPickBowler,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1.2f)
-                            ) {
-                                Text(
-                                    if (isBeginnerMode) "Change Bowler" else "Bowler",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                            if (declaredOneRunWallEnabled) {
-                                OutlinedButton(
-                                    onClick = { onScoreRun(1) },
-                                    enabled = !isCommitting,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        if (isBeginnerMode) "1D Wall (+1)" else "1D Wall",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = onScorePenaltyFive,
-                                enabled = !isCommitting,
-                                modifier = Modifier.weight(1f).testTag("ball_penalty_5")
-                            ) {
-                                Text(
-                                    if (isBeginnerMode) "+5 Penalty" else "+5 PEN",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
 
-            // Dedicated Live Partnership & Projected Score Dashboard Component
+            // Below-the-fold Live Insights (Real-Time Firestore Win % & Pressure Meter + Partnership)
+            if (isAuthorizedScorer && !isGuidedTourActive) {
+                item(key = "win_prob_pressure_meter") {
+                    WinProbabilityMomentumMeter(
+                        intelligence = intelligence,
+                        syncBadgeState = roomSyncBadgeState,
+                        minimalMotionEnabled = minimalMotionEnabled
+                    )
+                }
+            }
+
             item(key = "partnership") {
                 LivePartnershipDashboard(
                     match = match,
@@ -1527,61 +1156,6 @@ private fun LiveScoringTab(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ScoreRunButton(
-    mainText: String,
-    subText: String,
-    bgColor: Color,
-    fgColor: Color,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .height(64.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(1.dp, fgColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = mainText,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = fgColor
-        )
-        Text(
-            text = subText,
-            style = MaterialTheme.typography.labelSmall,
-            color = fgColor.copy(alpha = 0.85f)
-        )
-    }
-}
-
-@Composable
-private fun ExtraActionButton(
-    label: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val extrasColor = LocalCricketColors.current.extras
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(extrasColor.copy(alpha = 0.14f))
-            .border(1.dp, extrasColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = extrasColor, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1822,6 +1396,9 @@ private fun ChartsTab(
     innings1: InningsDoc?,
     innings2: InningsDoc?,
     playersById: Map<String, Player>,
+    intelligence: MatchIntelligenceSnapshot,
+    roomSyncBadgeState: RoomSyncBadgeState,
+    minimalMotionEnabled: Boolean,
     isBeginnerMode: Boolean,
     singleBatterSoloMode: Boolean
 ) {
@@ -1836,6 +1413,13 @@ private fun ChartsTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            WinProbabilityMomentumMeter(
+                intelligence = intelligence,
+                syncBadgeState = roomSyncBadgeState,
+                minimalMotionEnabled = minimalMotionEnabled
+            )
+        }
         if (match.status == MatchStatus.LIVE.wireValue || match.status == MatchStatus.INNINGS_BREAK.wireValue) {
             item {
                 LivePartnershipDashboard(
