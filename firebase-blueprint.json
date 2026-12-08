@@ -1,0 +1,299 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile isolated per UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Display name shown in scorer logs" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "LeaguePin": {
+      "title": "LeaguePin",
+      "description": "Owner-only private storage of a league's 4-digit Scorer PIN.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID" },
+        "leagueId": { "type": "string", "description": "League ID" },
+        "scorerPin": { "type": "string", "description": "4-digit PIN for teammate scorer takeover" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "leagueId", "scorerPin", "createdAt", "updatedAt"]
+    },
+    "LeagueCode": {
+      "title": "LeagueCode",
+      "description": "Lookup index mapping a 6-character join code to a league ID.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "leagueName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leagueId", "ownerId", "leagueName", "createdAt"]
+    },
+    "LeagueScorerKey": {
+      "title": "LeagueScorerKey",
+      "description": "Write-only verification key doc (keyed as leagueId_pin) used by rules during Scorer PIN takeover.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leagueId", "ownerId", "createdAt"]
+    },
+    "League": {
+      "title": "League",
+      "description": "Local cricket league with format rules, member list, and co-scorer authorization.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "season": { "type": "string" },
+        "joinCode": { "type": "string" },
+        "formatPreset": { "type": "string", "enum": ["t20", "ten10", "box6", "odi", "custom"] },
+        "oversPerInnings": { "type": "integer" },
+        "ballsPerOver": { "type": "integer" },
+        "playersPerSide": { "type": "integer" },
+        "lastManBatting": { "type": "boolean" },
+        "wideRuns": { "type": "integer" },
+        "noBallRuns": { "type": "integer" },
+        "rebowlExtras": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "scorerUids": { "type": "array" },
+        "activeScorerUid": { "type": "string" },
+        "activeScorerName": { "type": "string" },
+        "handoffPin": { "type": "string" },
+        "teamIds": { "type": "array" },
+        "playerIds": { "type": "array" },
+        "matchIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "season", "joinCode", "formatPreset",
+        "oversPerInnings", "ballsPerOver", "playersPerSide", "lastManBatting",
+        "wideRuns", "noBallRuns", "rebowlExtras", "memberUids", "scorerUids",
+        "activeScorerUid", "activeScorerName", "teamIds", "playerIds", "matchIds",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "League team with live standings and NRR totals.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "shortCode": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "played": { "type": "integer" },
+        "won": { "type": "integer" },
+        "lost": { "type": "integer" },
+        "tied": { "type": "integer" },
+        "points": { "type": "integer" },
+        "runsScored": { "type": "integer" },
+        "ballsFaced": { "type": "integer" },
+        "runsConceded": { "type": "integer" },
+        "ballsBowled": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "leagueId", "ownerId", "memberUids", "name", "shortCode", "colorHex",
+        "played", "won", "lost", "tied", "points",
+        "runsScored", "ballsFaced", "runsConceded", "ballsBowled",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "League player with real-time career batting, bowling, fielding, MVP, and shot-zone stats.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string" },
+        "teamId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["batter", "bowler", "all_rounder", "wicketkeeper"] },
+        "matchesPlayed": { "type": "integer" },
+        "inningsBatted": { "type": "integer" },
+        "runs": { "type": "integer" },
+        "ballsFaced": { "type": "integer" },
+        "fours": { "type": "integer" },
+        "sixes": { "type": "integer" },
+        "notOuts": { "type": "integer" },
+        "highestScore": { "type": "integer" },
+        "highestScoreNotOut": { "type": "boolean" },
+        "fifties": { "type": "integer" },
+        "hundreds": { "type": "integer" },
+        "inningsBowled": { "type": "integer" },
+        "ballsBowled": { "type": "integer" },
+        "runsConceded": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "maidens": { "type": "integer" },
+        "bestBowlingWickets": { "type": "integer" },
+        "bestBowlingRuns": { "type": "integer" },
+        "catches": { "type": "integer" },
+        "runOuts": { "type": "integer" },
+        "stumpings": { "type": "integer" },
+        "mvpPoints": { "type": "number" },
+        "recentRuns": { "type": "array" },
+        "shotZones": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "leagueId", "teamId", "ownerId", "memberUids", "name", "role",
+        "matchesPlayed", "inningsBatted", "runs", "ballsFaced", "fours", "sixes",
+        "notOuts", "highestScore", "highestScoreNotOut", "fifties", "hundreds",
+        "inningsBowled", "ballsBowled", "runsConceded", "wickets", "maidens",
+        "bestBowlingWickets", "bestBowlingRuns", "catches", "runOuts", "stumpings",
+        "mvpPoints", "recentRuns", "shotZones", "createdAt", "updatedAt"
+      ]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "League cricket match with live crease state, innings totals, and active scorer tracking.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "teamAId": { "type": "string" },
+        "teamBId": { "type": "string" },
+        "teamAName": { "type": "string" },
+        "teamBName": { "type": "string" },
+        "teamAShort": { "type": "string" },
+        "teamBShort": { "type": "string" },
+        "status": { "type": "string", "enum": ["upcoming", "live", "innings_break", "completed"] },
+        "oversPerInnings": { "type": "integer" },
+        "ballsPerOver": { "type": "integer" },
+        "playersPerSide": { "type": "integer" },
+        "lastManBatting": { "type": "boolean" },
+        "wideRuns": { "type": "integer" },
+        "noBallRuns": { "type": "integer" },
+        "rebowlExtras": { "type": "boolean" },
+        "tossWinnerTeamId": { "type": "string" },
+        "tossDecision": { "type": "string", "enum": ["bat", "bowl", ""] },
+        "currentInnings": { "type": "integer" },
+        "battingTeamId": { "type": "string" },
+        "bowlingTeamId": { "type": "string" },
+        "strikerId": { "type": "string" },
+        "nonStrikerId": { "type": "string" },
+        "bowlerId": { "type": "string" },
+        "isFreeHit": { "type": "boolean" },
+        "targetRuns": { "type": "integer" },
+        "innings1Runs": { "type": "integer" },
+        "innings1Wickets": { "type": "integer" },
+        "innings1LegalBalls": { "type": "integer" },
+        "innings1TeamId": { "type": "string" },
+        "innings2Runs": { "type": "integer" },
+        "innings2Wickets": { "type": "integer" },
+        "innings2LegalBalls": { "type": "integer" },
+        "innings2TeamId": { "type": "string" },
+        "partnershipRuns": { "type": "integer" },
+        "partnershipBalls": { "type": "integer" },
+        "winnerTeamId": { "type": "string" },
+        "resultText": { "type": "string" },
+        "mvpPlayerId": { "type": "string" },
+        "mvpPlayerName": { "type": "string" },
+        "activeScorerUid": { "type": "string" },
+        "activeScorerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "leagueId", "ownerId", "memberUids", "teamAId", "teamBId",
+        "teamAName", "teamBName", "teamAShort", "teamBShort", "status",
+        "oversPerInnings", "ballsPerOver", "playersPerSide", "lastManBatting",
+        "wideRuns", "noBallRuns", "rebowlExtras", "tossWinnerTeamId", "tossDecision",
+        "currentInnings", "battingTeamId", "bowlingTeamId", "strikerId", "nonStrikerId",
+        "bowlerId", "isFreeHit", "targetRuns",
+        "innings1Runs", "innings1Wickets", "innings1LegalBalls", "innings1TeamId",
+        "innings2Runs", "innings2Wickets", "innings2LegalBalls", "innings2TeamId",
+        "partnershipRuns", "partnershipBalls", "winnerTeamId", "resultText",
+        "mvpPlayerId", "mvpPlayerName", "activeScorerUid", "activeScorerName",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Innings": {
+      "title": "Innings",
+      "description": "Fixed-ID (1 or 2) innings document containing ordered ball-by-ball delivery events for instant resume, undo, and charts.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string" },
+        "matchId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "inningsNumber": { "type": "integer" },
+        "battingTeamId": { "type": "string" },
+        "bowlingTeamId": { "type": "string" },
+        "totalRuns": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "legalBalls": { "type": "integer" },
+        "wides": { "type": "integer" },
+        "noBalls": { "type": "integer" },
+        "byes": { "type": "integer" },
+        "legByes": { "type": "integer" },
+        "penalties": { "type": "integer" },
+        "isCompleted": { "type": "boolean" },
+        "balls": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "leagueId", "matchId", "ownerId", "inningsNumber",
+        "battingTeamId", "bowlingTeamId", "totalRuns", "wickets", "legalBalls",
+        "wides", "noBalls", "byes", "legByes", "penalties", "isCompleted", "balls",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile"
+    },
+    "/users/{userId}/leaguePins/{leagueId}": {
+      "schema": { "$ref": "#/entities/LeaguePin" },
+      "description": "Owner-only Scorer PIN vault per league"
+    },
+    "/leagueCodes/{joinCode}": {
+      "schema": { "$ref": "#/entities/LeagueCode" },
+      "description": "6-character league join code lookup"
+    },
+    "/leagueScorerKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/LeagueScorerKey" },
+      "description": "Server-side PIN verification key (leagueId_pin)"
+    },
+    "/leagues/{leagueId}": {
+      "schema": { "$ref": "#/entities/League" },
+      "description": "Local cricket league"
+    },
+    "/leagues/{leagueId}/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Teams inside a league"
+    },
+    "/leagues/{leagueId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Players and real-time career stats inside a league"
+    },
+    "/leagues/{leagueId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Matches inside a league"
+    },
+    "/leagues/{leagueId}/matches/{matchId}/innings/{inningsId}": {
+      "schema": { "$ref": "#/entities/Innings" },
+      "description": "Innings 1 & 2 ball-by-ball logs"
+    }
+  }
+}

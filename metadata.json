@@ -1,0 +1,6 @@
+{
+  "name": "CreasePulse",
+  "description": "Real-time local league cricket scoring, live player statistics, NRR points tables, wagon wheels, and instant scorer handoff.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
